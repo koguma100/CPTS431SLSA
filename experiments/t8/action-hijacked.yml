@@ -1,0 +1,9 @@
+name: slsa-t8-action
+description: Harmless demo action for the CPTS431 tag-hijack simulation (test T8).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        echo "HIJACKED - this is not the code that was reviewed for v1"
+        echo "A real attacker would read secrets from the runner here (tj-actions, Trivy 2026)."

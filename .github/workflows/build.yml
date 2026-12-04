@@ -133,10 +133,14 @@ jobs:
           docker run --rm -e GRYPE_REGISTRY_AUTH_AUTHORITY -e GRYPE_REGISTRY_AUTH_USERNAME -e GRYPE_REGISTRY_AUTH_PASSWORD \
             -v "$PWD/reports:/reports" "$GRYPE_IMAGE" "registry:$REF" -o json=/reports/grype-image.json
 
-      - name: "Stage 5: SBOM (Syft, SPDX JSON)"
+      # CycloneDX, not SPDX: GitHub caps an attestation at 16 MB, and SPDX JSON
+      # for a full Debian image (python:latest, test T5) came out at 17.7 MB.
+      # The same content is 7.2 MB as CycloneDX.
+      - name: "Stage 5: SBOM (Syft, CycloneDX JSON)"
         run: |
           docker run --rm -e SYFT_REGISTRY_AUTH_AUTHORITY -e SYFT_REGISTRY_AUTH_USERNAME -e SYFT_REGISTRY_AUTH_PASSWORD \
-            -v "$PWD/sbom:/out" "$SYFT_IMAGE" "registry:$REF" -o spdx-json=/out/sbom.spdx.json
+            -v "$PWD/sbom:/out" "$SYFT_IMAGE" "registry:$REF" -o cyclonedx-json=/out/sbom.cdx.json
+          echo "SBOM size: $(stat -c %s sbom/sbom.cdx.json) bytes (attestation limit 16777216)"
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles('reports/trivy-image.sarif') != ''
@@ -155,7 +159,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
-          path: sbom/sbom.spdx.json
+          path: sbom/sbom.cdx.json
           if-no-files-found: error
 
       # Stage 4 gate: fail on HIGH/CRITICAL that have a fix. Runs last so the
@@ -209,6 +213,6 @@ jobs:
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ env.DIGEST }}
-          sbom-path: sbom/sbom.spdx.json
+          sbom-path: sbom/sbom.cdx.json
           push-to-registry: true
           create-storage-record: false
