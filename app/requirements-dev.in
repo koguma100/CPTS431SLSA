@@ -1,0 +1,4 @@
+# Test-only dependencies, constrained to the same versions as runtime.
+-c requirements.txt
+-r requirements.in
+pytest

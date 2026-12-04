@@ -1,0 +1,5 @@
+# Allowlist: only what the image needs enters the build context.
+# Keeps .git, local secrets, experiments and tests out of the image.
+*
+!app/main.py
+!app/requirements.txt
