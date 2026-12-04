@@ -49,7 +49,7 @@ push ─┬─ Stage 0  pin-check ───────────┐
 | 2 | `dependency-scan` | Trivy + Grype | a locked dependency has a HIGH/CRITICAL CVE with a fix |
 | 3 | `build` | BuildKit | the image doesn't build; pushes to GHCR and passes on the **digest** |
 | 4 | `scan-and-sbom` | Trivy (gates), Grype (report only) | the pushed image has a fixable HIGH/CRITICAL; SARIF goes to the Security tab |
-| 5 | `scan-and-sbom` | Syft | SBOM (SPDX JSON) can't be generated |
+| 5 | `scan-and-sbom` | Syft | SBOM (CycloneDX JSON) can't be generated. CycloneDX rather than SPDX because SPDX for a full Debian image exceeded the 16 MB attestation limit (test T5) |
 | 6 | `sign-and-attest` | Cosign, `actions/attest` | keyless signing or attestation fails |
 | 7 | `gate` (`gate.yml`) | Cosign, `gh`, Conftest | the signature isn't from `build.yml` in this repo, provenance or the SBOM attestation is missing, or a Rego rule fails |
 

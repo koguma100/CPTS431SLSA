@@ -1,0 +1,12 @@
+id,seeded,expected,observed,verdict,run_url,commit,run_at
+clean,None: main branch (false-positive check),all stages pass,all jobs passed,no false positive,https://github.com/koguma100/CPTS431SLSA/actions/runs/47267205008,41480c5,2026-12-04T04:31:34Z
+T1,"Fake AWS key committed, then deleted in a later commit","Stage 1 (Gitleaks, history)","Stage 1: secret scan (Gitleaks) -> Gitleaks (container, no third-party action)",caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47392976098,3684098,2026-12-04T17:59:58Z
+T2,Old dependency: requests 2.19.1 (pulls urllib3 1.23),Stage 2,Stage 2: dependency scan (Trivy + Grype) -> Trivy (lockfiles),caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47392977013,30eba16,2026-12-04T17:59:58Z
+T3,"Outdated base image: python:3.12.0-slim-bookworm, no OS updates",Stage 4 (and Stage 7),Stages 4-5: image scan and SBOM -> Stage 4: fail on fixable HIGH/CRITICAL,caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47392976995,32e1ab8,2026-12-04T17:59:58Z
+T4,Dockerfile with no USER line (runs as root),Stage 7,Stage 7: policy gate -> Conftest,caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47392975807,b5dd7ca,2026-12-04T17:59:58Z
+T5,Base image referenced as python:latest,Stage 7,Stage 6: sign and attest -> SBOM attestation,caught at a different stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47392977584,1211d51,2026-12-04T17:59:59Z
+T6,Unsigned image pushed by hand to the :main tag,Stage 7 signature check,,not run yet,,,
+T7,Image built and signed by a different workflow (t7-rogue-build.yml),Stage 7 signer-identity check,Stage 7: policy gate -> Verify image signature (Cosign),caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47392975155,d7b6822,2026-12-04T17:59:58Z
+T8-pin,Action referenced by movable tag @v1,Stage 0 pin check,,not run yet,,,
+T8-tag,Tag-pinned action after the v1 tag is moved,prints HIJACKED after the move,,not run yet,,,
+T8-sha,SHA-pinned action after the v1 tag is moved,never prints HIJACKED,,not run yet,,,

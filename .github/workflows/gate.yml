@@ -94,7 +94,7 @@ jobs:
           gh attestation verify "oci://$IMAGE@$DIGEST" \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
-            --predicate-type https://spdx.dev/Document/v2.3
+            --predicate-type https://cyclonedx.org/bom
 
       # 3. Is it allowed? Rego rules over the Dockerfile and the image scan.
       - name: Get scan report from the build

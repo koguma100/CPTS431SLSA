@@ -40,6 +40,19 @@ Before pushing, each seed was run through the same tools locally:
 - **T5:** passes Stage 4; Conftest: `uses the :latest tag` and `is not pinned by
   @sha256 digest`. Unfixed CRITICALs in the bigger image show as warnings only.
 
+### Run 1 finding: SBOM over the attestation size limit (T5)
+
+In the first CI run, T5 never reached the gate. It failed at Stage 6 with
+`SBOM file exceeds maximum allowed size: 16777216 bytes`: `python:latest` is the
+full Debian image, and its SPDX JSON SBOM was 17.7 MB (482 packages, 21,659
+file entries). Turning off Syft's file metadata only got it to 14.8 MB. The
+same SBOM as CycloneDX JSON is 7.2 MB, so Stage 5 now emits CycloneDX. Run 1's
+table is kept in `results/detection-run1-sbom-limit.md`.
+
+Worth stating in the report: a hard size limit in the attestation service is
+an availability risk. A big enough image cannot get an SBOM attestation, and
+the pipeline stops on it.
+
 ## Running them
 
 ### T1-T5 and T7: seeded branches
