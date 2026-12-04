@@ -6,7 +6,9 @@
 #   - base image pinned by digest (never :latest, never a bare tag)
 #   - runs as a non-root user
 # Plus: dependencies installed from a hash-locked file as wheels only, so no
-# package's setup.py / build script runs during the build.
+# package's setup.py / build script runs during the build; and no pip in the
+# final image (its vendored packages were most of the scanner findings, and an
+# attacker who gets a shell cannot `pip install` tooling).
 #
 # Dependabot (docker ecosystem) proposes digest bumps; update both FROM lines together.
 
@@ -16,9 +18,11 @@ FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-RUN python -m venv /opt/venv
+# The venv gets no pip of its own; the base image's pip installs into it.
+RUN python -m venv --without-pip /opt/venv
 COPY app/requirements.txt /tmp/requirements.txt
-RUN /opt/venv/bin/pip install --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.txt
+RUN pip --python /opt/venv/bin/python install --root-user-action=ignore \
+      --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.txt
 
 # ---- runtime stage ----
 FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
@@ -32,7 +36,13 @@ ENV PATH=/opt/venv/bin:$PATH \
     APP_GIT_SHA=$GIT_SHA \
     APP_VERSION=$APP_VERSION
 
-RUN groupadd --system --gid 10001 app \
+# Debian security fixes can land before the next base-image digest bump; apply
+# them. Trade-off: the build is less reproducible (see README).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y --root-user-action=ignore pip \
+ && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
 COPY --from=builder /opt/venv /opt/venv

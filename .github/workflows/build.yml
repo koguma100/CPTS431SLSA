@@ -1,0 +1,214 @@
+# Reusable build workflow (Stages 3-6). Called only from ci.yml:
+#   uses: ./.github/workflows/build.yml
+#
+# Running the build in a reusable workflow is GitHub's documented path to SLSA
+# Build L3: the provenance names THIS file as the builder, and the caller
+# cannot inject steps into it. The gate checks that signer identity.
+#
+# Least privilege inside the workflow:
+#   build             packages: write                   first-party actions only
+#   scan-and-sbom     packages: read                    runs the third-party scanners
+#   sign-and-attest   packages/id-token/attestations    Sigstore + GitHub actions only
+# Third-party tools (Trivy, Grype, Syft) never see a write token or the OIDC
+# token, so a hijacked scanner (the March 2026 Trivy attack) cannot sign or push.
+name: build
+
+on:
+  workflow_call:
+    outputs:
+      image:
+        description: Image name without tag, e.g. ghcr.io/owner/repo
+        value: ${{ jobs.build.outputs.image }}
+      digest:
+        description: Image digest (sha256:...). Use this, never a tag.
+        value: ${{ jobs.build.outputs.digest }}
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GRYPE_IMAGE: anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+  SYFT_IMAGE: anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
+
+jobs:
+  build:
+    name: "Stage 3: build and push"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: name
+        name: Image name and tags
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"   # registry names must be lowercase
+          branch_tag="$(printf '%s' "$GITHUB_REF_NAME" | tr -c 'a-zA-Z0-9_.-' '-' | cut -c1-128)"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "$image:$GITHUB_SHA"
+            echo "$image:$branch_tag"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.name.outputs.tags }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Provenance and SBOM come from GitHub attestations (Stages 5-6), not
+          # BuildKit, so the pushed digest is a single plain image manifest.
+          provenance: false
+          sbom: false
+      - name: Summary
+        run: echo "Built \`${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  scan-and-sbom:
+    name: "Stages 4-5: image scan and SBOM"
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      security-events: write # SARIF upload to code scanning
+    env:
+      REF: ${{ needs.build.outputs.image }}@${{ needs.build.outputs.digest }}
+      # Read-only registry token, passed to scanners by env-var name only.
+      TRIVY_USERNAME: ${{ github.actor }}
+      TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      GRYPE_REGISTRY_AUTH_AUTHORITY: ghcr.io
+      GRYPE_REGISTRY_AUTH_USERNAME: ${{ github.actor }}
+      GRYPE_REGISTRY_AUTH_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      SYFT_REGISTRY_AUTH_AUTHORITY: ghcr.io
+      SYFT_REGISTRY_AUTH_USERNAME: ${{ github.actor }}
+      SYFT_REGISTRY_AUTH_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: date
+        run: echo "today=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Cache Trivy vulnerability DB
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ steps.date.outputs.today }}
+          restore-keys: trivy-db-
+      - name: Prepare output dirs
+        run: mkdir -p reports sbom "$HOME/.cache/trivy" && chmod 777 reports sbom
+
+      - name: Trivy image scan (JSON for the gate, SARIF for code scanning)
+        run: |
+          trivy() {
+            docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+              -v "$PWD/.trivyignore:/cfg/.trivyignore:ro" -v "$PWD/reports:/reports" \
+              -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+              "$TRIVY_IMAGE" image --scanners vuln --no-progress --ignorefile /cfg/.trivyignore "$@" "$REF"
+          }
+          trivy --format json --output /reports/trivy-image.json
+          trivy --format sarif --output /reports/trivy-image.sarif
+
+      - name: Grype image scan (report only, for the Trivy vs. Grype comparison)
+        run: |
+          docker run --rm -e GRYPE_REGISTRY_AUTH_AUTHORITY -e GRYPE_REGISTRY_AUTH_USERNAME -e GRYPE_REGISTRY_AUTH_PASSWORD \
+            -v "$PWD/reports:/reports" "$GRYPE_IMAGE" "registry:$REF" -o json=/reports/grype-image.json
+
+      - name: "Stage 5: SBOM (Syft, SPDX JSON)"
+        run: |
+          docker run --rm -e SYFT_REGISTRY_AUTH_AUTHORITY -e SYFT_REGISTRY_AUTH_USERNAME -e SYFT_REGISTRY_AUTH_PASSWORD \
+            -v "$PWD/sbom:/out" "$SYFT_IMAGE" "registry:$REF" -o spdx-json=/out/sbom.spdx.json
+
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('reports/trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/trivy-image.sarif
+          category: trivy-image
+      - name: Upload scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-scan-reports
+          path: reports/
+          if-no-files-found: error
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/sbom.spdx.json
+          if-no-files-found: error
+
+      # Stage 4 gate: fail on HIGH/CRITICAL that have a fix. Runs last so the
+      # reports above are always saved, even for a failing image (T3).
+      - name: "Stage 4: fail on fixable HIGH/CRITICAL"
+        run: |
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+            -v "$PWD/.trivyignore:/cfg/.trivyignore:ro" -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+            "$TRIVY_IMAGE" image --scanners vuln --no-progress --ignorefile /cfg/.trivyignore \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$REF"
+
+  sign-and-attest:
+    name: "Stage 6: sign and attest"
+    needs: [build, scan-and-sbom]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write     # push signature + attestations next to the image
+      id-token: write     # OIDC token -> short-lived Fulcio certificate (keyless)
+      attestations: write # store attestations in GitHub
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Sign image (Cosign, keyless)
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+      - name: SLSA build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+          create-storage-record: false # storage records are org-only
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: sbom
+      - name: SBOM attestation
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          sbom-path: sbom/sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false

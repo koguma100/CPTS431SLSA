@@ -1,0 +1,9 @@
+# Stage 0: changes to anything that defines how the image is built, scanned,
+# signed or judged need review from the owner. Enforced by branch protection
+# ("Require review from Code Owners").
+/.github/        @koguma100
+/scripts/        @koguma100
+/policy/         @koguma100
+/Dockerfile      @koguma100
+/.gitleaks.toml  @koguma100
+/.trivyignore    @koguma100

@@ -1,0 +1,31 @@
+# Stage 0: Dependabot proposes updates to the pinned SHAs and digests.
+# Every update arrives as a PR and must pass the full pipeline.
+#
+# cooldown: wait a week before proposing a new release. Most malicious
+# releases (Trivy 0.69.4, Shai-Hulud packages, tj-actions) were pulled or
+# flagged within days; a fresh release is the riskiest one to adopt.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pip # reads requirements*.in and regenerates the hashed .txt
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker # base-image digest in the Dockerfile
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
