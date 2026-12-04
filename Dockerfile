@@ -13,7 +13,7 @@
 # Dependabot (docker ecosystem) proposes digest bumps; update both FROM lines together.
 
 # ---- build stage: resolve deps into a self-contained virtualenv ----
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS builder
+FROM python:3.12.0-slim-bookworm@sha256:19a6235339a74eca01227b03629f63b6f5020abc21142436eced6ec3a9839a76 AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -25,7 +25,7 @@ RUN pip --python /opt/venv/bin/python install --root-user-action=ignore \
       --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.txt
 
 # ---- runtime stage ----
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM python:3.12.0-slim-bookworm@sha256:19a6235339a74eca01227b03629f63b6f5020abc21142436eced6ec3a9839a76
 
 ARG GIT_SHA=unknown
 ARG APP_VERSION=dev
@@ -36,12 +36,8 @@ ENV PATH=/opt/venv/bin:$PATH \
     APP_GIT_SHA=$GIT_SHA \
     APP_VERSION=$APP_VERSION
 
-# Debian security fixes can land before the next base-image digest bump; apply
-# them. Trade-off: the build is less reproducible (see README).
-RUN apt-get update \
- && apt-get upgrade -y --no-install-recommends \
- && rm -rf /var/lib/apt/lists/* \
- && python -m pip uninstall -y --root-user-action=ignore pip \
+# T3 (seeded): base image left at a 2023 release, no security updates applied.
+RUN python -m pip uninstall -y --root-user-action=ignore pip \
  && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
