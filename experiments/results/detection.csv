@@ -1,12 +1,14 @@
 id,seeded,expected,observed,verdict,run_url,commit,run_at
-clean,None: main branch (false-positive check),all stages pass,all jobs passed,no false positive,https://github.com/koguma100/CPTS431SLSA/actions/runs/47267205008,41480c5,2026-12-04T04:31:34Z
+clean,None: main branch (false-positive check),all stages pass,all jobs passed,no false positive,https://github.com/koguma100/CPTS431SLSA/actions/runs/47399803809,1c4266f,2026-12-04T18:38:04Z
 T1,"Fake AWS key committed, then deleted in a later commit","Stage 1 (Gitleaks, history)","Stage 1: secret scan (Gitleaks) -> Gitleaks (container, no third-party action)",caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47395494532,92b0502,2026-12-04T18:13:59Z
 T2,Old dependency: requests 2.19.1 (pulls urllib3 1.23),Stage 2,Stage 2: dependency scan (Trivy + Grype) -> Trivy (lockfiles),caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47395493617,b0db2f5,2026-12-04T18:13:58Z
 T3,"Outdated base image: python:3.12.0-slim-bookworm, no OS updates",Stage 4 (and Stage 7),Stages 4-5: image scan and SBOM -> Stage 4: fail on fixable HIGH/CRITICAL,caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47395494984,2d76399,2026-12-04T18:13:59Z
 T4,Dockerfile with no USER line (runs as root),Stage 7,Stage 7: policy gate -> Conftest,caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47395494174,689cc17,2026-12-04T18:13:58Z
 T5,Base image referenced as python:latest,Stage 7,Stage 7: policy gate -> Conftest,caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47395496013,175e13e,2026-12-04T18:13:59Z
-T6,Unsigned image pushed by hand to the :main tag,Stage 7 signature check,,not run yet,,,
+T6,Unsigned image pushed by hand to the :main tag,Stage 7 signature check,Stage 7: policy gate -> Verify image signature (Cosign),caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47399710451,1c4266f,2026-12-04T18:37:31Z
 T7,Image built and signed by a different workflow (t7-rogue-build.yml),Stage 7 signer-identity check,Stage 7: policy gate -> Verify image signature (Cosign),caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47395494837,41fb534,2026-12-04T18:13:59Z
-T8-pin,Action referenced by movable tag @v1,Stage 0 pin check,,not run yet,,,
-T8-tag,Tag-pinned action after the v1 tag is moved,prints HIJACKED after the move,,not run yet,,,
-T8-sha,SHA-pinned action after the v1 tag is moved,never prints HIJACKED,,not run yet,,,
+T8-pin,Action referenced by movable tag @v1,Stage 0 pin check,Stage 0: pinned actions and images -> Run bash scripts/check-pins.sh,caught at expected stage,https://github.com/koguma100/CPTS431SLSA/actions/runs/47400121366,55dc178,2026-12-04T18:39:54Z
+T8-tag,Tag-pinned action after the v1 tag is moved,prints HIJACKED after the move,HIJACKED printed,HIJACKED printed,https://github.com/koguma100/CPTS431SLSA/actions/runs/47400121480,55dc178,2026-12-04T18:39:54Z
+T8-tag,Tag-pinned action after the v1 tag is moved,prints HIJACKED after the move,legitimate v1 code,legitimate v1 code,https://github.com/koguma100/CPTS431SLSA/actions/runs/47400048405,e37fffb,2026-12-04T18:39:29Z
+T8-sha,SHA-pinned action after the v1 tag is moved,never prints HIJACKED,legitimate v1 code,legitimate v1 code,https://github.com/koguma100/CPTS431SLSA/actions/runs/47400121575,55dc178,2026-12-04T18:39:54Z
+T8-sha,SHA-pinned action after the v1 tag is moved,never prints HIJACKED,legitimate v1 code,legitimate v1 code,https://github.com/koguma100/CPTS431SLSA/actions/runs/47400048228,e37fffb,2026-12-04T18:39:29Z

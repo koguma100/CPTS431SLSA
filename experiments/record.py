@@ -37,7 +37,8 @@ class Test:
 
 
 TESTS = [
-    Test("clean", "None: main branch (false-positive check)", "ci.yml", "main", "push",
+    # event=None: push or manual (workflow_dispatch) runs of main both count.
+    Test("clean", "None: main branch (false-positive check)", "ci.yml", "main", None,
          expect_text="all stages pass"),
     Test("T1", "Fake AWS key committed, then deleted in a later commit", "ci.yml",
          "test/t1-secret", "push", {1}, "Stage 1 (Gitleaks, history)"),
@@ -84,15 +85,17 @@ def stages_of(job_name: str) -> set[int]:
 
 def latest_runs(t: Test) -> list[dict]:
     args = ["run", "list", "--workflow", t.workflow, "--status", "completed",
-            "--limit", str(t.history), "--json", "databaseId,conclusion,url,headSha,createdAt,displayTitle"]
+            "--limit", str(t.history + 10), "--json", "databaseId,conclusion,url,headSha,createdAt,displayTitle"]
     if t.branch:
         args += ["--branch", t.branch]
     if t.event:
         args += ["--event", t.event]
     try:
-        return json.loads(gh(*args))
+        runs = json.loads(gh(*args))
     except RuntimeError:
         return []  # workflow has never run (e.g. only exists on an unpushed branch)
+    # A cancelled run (superseded by a newer push) says nothing about detection.
+    return [r for r in runs if r["conclusion"] != "cancelled"][: t.history]
 
 
 def failures(run_id: int) -> tuple[set[int], list[str]]:
