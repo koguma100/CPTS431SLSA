@@ -13,7 +13,7 @@
 # Dependabot (docker ecosystem) proposes digest bumps; update both FROM lines together.
 
 # ---- build stage: resolve deps into a self-contained virtualenv ----
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS builder
+FROM python:latest AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -25,7 +25,8 @@ RUN pip --python /opt/venv/bin/python install --root-user-action=ignore \
       --require-hashes --only-binary=:all: --no-deps -r /tmp/requirements.txt
 
 # ---- runtime stage ----
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+# T5 (seeded): base image referenced by the moving :latest tag.
+FROM python:latest
 
 ARG GIT_SHA=unknown
 ARG APP_VERSION=dev
