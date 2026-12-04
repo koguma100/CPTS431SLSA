@@ -2,3 +2,5 @@
 # requirements.txt (see "Updating dependencies" in README.md).
 flask
 gunicorn
+# T2 (seeded): an old HTTP client pinned years back, with published CVEs.
+requests==2.19.1
