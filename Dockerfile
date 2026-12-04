@@ -51,7 +51,7 @@ WORKDIR /srv
 # Code stays owned by root, so the app user can read it but not modify it.
 COPY app/main.py ./
 
-USER 10001:10001
+# T4 (seeded): USER line removed, so the container runs as root.
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
