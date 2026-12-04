@@ -16,13 +16,14 @@ Dockerfile                      digest-pinned base, non-root, wheels-only, no pi
 compose.yaml                    local run with read-only FS, no capabilities
 .github/workflows/ci.yml        caller workflow: Stages 0-2, then build, then Stage 7 gate
 .github/workflows/build.yml     reusable workflow: Stages 3-6 (build, scan, SBOM, sign, attest)
+.github/workflows/gate.yml      reusable workflow: Stage 7 gate (also runnable by hand on any digest)
 .github/dependabot.yml          proposes updates to pinned SHAs and digests   (Stage 0)
 .github/CODEOWNERS              owner review for pipeline and policy changes   (Stage 0)
 scripts/check-pins.sh           fails on unpinned actions/images               (Stage 0)
 .gitleaks.toml                  Gitleaks config and allowlist                  (Stage 1)
 .trivyignore                    accepted risks, each with reason + expiry      (Stages 2, 4)
 policy/                         Rego rules + unit tests for Conftest           (Stage 7)
-experiments/                    seeded test cases T1-T8 + results              (not built yet)
+experiments/                    seeded test cases T1-T8, recorders, results    (see experiments/README.md)
 ```
 
 ## Pipeline
@@ -38,19 +39,19 @@ push ─┬─ Stage 0  pin-check ───────────┐
               Stages 4-5 scan-and-sbom ─── packages: read      (Trivy, Grype, Syft)
               Stage 6    sign-and-attest ─ id-token + attestations: write
                                        ▼
-              Stage 7  policy-gate: cosign verify → gh attestation verify → Conftest
+              gate.yml  Stage 7: cosign verify → gh attestation verify → Conftest
 ```
 
 | Stage | Job | Tool | Fails when |
 |---|---|---|---|
 | 0 | `pin-check` | `scripts/check-pins.sh` | an action isn't pinned to a commit SHA, a tool image isn't pinned by digest, `pull_request_target` is used, or a workflow has no `permissions:` |
-| 1 | `secret-scan` | Gitleaks (container) | a secret appears anywhere in git history |
+| 1 | `secret-scan` | Gitleaks (container) | a secret appears anywhere in the history of the commit being built |
 | 2 | `dependency-scan` | Trivy + Grype | a locked dependency has a HIGH/CRITICAL CVE with a fix |
 | 3 | `build` | BuildKit | the image doesn't build; pushes to GHCR and passes on the **digest** |
 | 4 | `scan-and-sbom` | Trivy (gates), Grype (report only) | the pushed image has a fixable HIGH/CRITICAL; SARIF goes to the Security tab |
 | 5 | `scan-and-sbom` | Syft | SBOM (SPDX JSON) can't be generated |
 | 6 | `sign-and-attest` | Cosign, `actions/attest` | keyless signing or attestation fails |
-| 7 | `policy-gate` | Cosign, `gh`, Conftest | the signature isn't from `build.yml` in this repo, provenance or the SBOM attestation is missing, or a Rego rule fails |
+| 7 | `gate` (`gate.yml`) | Cosign, `gh`, Conftest | the signature isn't from `build.yml` in this repo, provenance or the SBOM attestation is missing, or a Rego rule fails |
 
 Rego rules (`policy/`): no `:latest` base image, every base image pinned by digest,
 final stage not running as root, no fixable CRITICAL CVE in the image (unfixable

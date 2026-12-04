@@ -1,0 +1,122 @@
+# Stage 7: the policy gate. A reusable workflow so every path into it runs the
+# same checks:
+#   ci.yml              after every build; the scan report comes from build.yml
+#   workflow_dispatch   any image by digest, e.g. one pushed by hand (test T6)
+#   other workflows     e.g. an image built outside build.yml (test T7)
+#
+# Order: who signed it (Cosign) -> how it was built (SLSA provenance + SBOM
+# attestations) -> is it allowed (Conftest). Any failure stops the gate.
+name: gate
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Image name without tag, e.g. ghcr.io/owner/repo
+        type: string
+        required: true
+      digest:
+        description: Image digest (sha256:...)
+        type: string
+        required: true
+      scan-artifact:
+        description: Artifact from this run holding trivy-image.json. Empty = the gate scans the image itself.
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image name without tag, e.g. ghcr.io/koguma100/cpts431slsa
+        type: string
+        required: true
+      digest:
+        description: Image digest to check (sha256:...)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  CONFTEST_IMAGE: openpolicyagent/conftest:v0.71.1@sha256:0e77cdf7c1fcde035f3c579e4aaa6664ee2a8be5777eaa9af9f520cdd02280c0
+
+jobs:
+  policy-gate:
+    name: "Stage 7: policy gate"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    env:
+      # Inputs reach scripts only through env vars, never ${{ }} inside run:,
+      # so a crafted input cannot inject shell commands.
+      IMAGE: ${{ inputs.image }}
+      DIGEST: ${{ inputs.digest }}
+    steps:
+      - name: Validate inputs
+        run: |
+          [[ "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+$ ]] || { echo "::error::not a ghcr.io image name: $IMAGE"; exit 1; }
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a sha256 digest: $DIGEST"; exit 1; }
+          echo "Gate checking $IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      # 1. Who signed it? Only build.yml in this repo may sign (T6: unsigned
+      #    image; T7: image signed by a different workflow).
+      - name: Verify image signature (Cosign)
+        run: |
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/build.yml@refs/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            > /dev/null
+          echo "signature OK: $IMAGE@$DIGEST signed by build.yml"
+
+      # 2. How was it built? SLSA provenance + SBOM attestation from build.yml.
+      - name: Verify SLSA provenance and SBOM attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "oci://$IMAGE@$DIGEST" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml"
+          gh attestation verify "oci://$IMAGE@$DIGEST" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
+            --predicate-type https://spdx.dev/Document/v2.3
+
+      # 3. Is it allowed? Rego rules over the Dockerfile and the image scan.
+      - name: Get scan report from the build
+        if: inputs.scan-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.scan-artifact }}
+          path: reports
+      - name: Scan the image here (no report passed in)
+        if: inputs.scan-artifact == ''
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p reports && chmod 777 reports
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+            -v "$PWD/.trivyignore:/cfg/.trivyignore:ro" -v "$PWD/reports:/reports" \
+            "$TRIVY_IMAGE" image --scanners vuln --no-progress --ignorefile /cfg/.trivyignore \
+            --format json --output /reports/trivy-image.json "$IMAGE@$DIGEST"
+      - name: Conftest
+        run: |
+          conftest() { docker run --rm -v "$PWD:/project:ro" -w /project "$CONFTEST_IMAGE" "$@"; }
+          conftest verify --policy policy
+          conftest test Dockerfile --policy policy --namespace docker
+          conftest test reports/trivy-image.json --policy policy --namespace trivy

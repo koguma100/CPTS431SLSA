@@ -1,0 +1,7 @@
+name: slsa-t8-action
+description: Harmless demo action for the CPTS431 tag-hijack simulation (test T8).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo "t8-action says - legitimate v1 code"

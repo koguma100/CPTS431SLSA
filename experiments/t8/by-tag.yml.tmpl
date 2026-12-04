@@ -1,0 +1,17 @@
+# T8 (seeded): references the demo action by its MOVABLE tag. Stage 0's
+# pin check should flag this file; this workflow shows what runs anyway.
+name: t8-by-tag
+
+on:
+  push:
+    branches: [test/t8-tag-hijack]
+
+permissions:
+  contents: read
+
+jobs:
+  run-action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: __ACTION__@v1
