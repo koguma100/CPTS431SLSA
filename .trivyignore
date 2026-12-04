@@ -1,0 +1,9 @@
+# Accepted risks for Trivy (Stages 2 and 4).
+#
+# One CVE per line, each with a reason, an owner and an expiry date. After the
+# expiry date Trivy reports the finding again, which forces a re-review.
+# Format:
+#   # <reason>; accepted by <who> on <date>
+#   CVE-YYYY-NNNNN exp:YYYY-MM-DD
+#
+# (no accepted risks yet)

@@ -1,0 +1,13 @@
+# Gitleaks config (Stage 1). Starts from the default rule set.
+#
+# Allowlist only paths that hold *redacted* scanner output. The seeded fake
+# secret for test case T1 must NOT live under an allowlisted path, or the test
+# proves nothing.
+title = "CPTS431SLSA gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Saved pipeline logs and scanner reports from the experiments"
+paths = ['''^experiments/results/''']
