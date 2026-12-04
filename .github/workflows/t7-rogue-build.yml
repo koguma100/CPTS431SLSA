@@ -1,0 +1,74 @@
+# T7 (seeded): a second workflow in the same repo builds, signs and attests the
+# image. Its Cosign signature and SLSA provenance are genuine, but they name
+# THIS file as the signer, not build.yml. The real gate must reject the image.
+#
+# Copied to .github/workflows/ on the test/t7-rogue-workflow branch only.
+name: t7-rogue-build
+
+on:
+  push:
+    branches: [test/t7-rogue-workflow]
+
+permissions:
+  contents: read
+
+jobs:
+  rogue-build:
+    name: "T7: build, sign and attest outside build.yml"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.name.outputs.image }}:t7-rogue
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          provenance: false
+          sbom: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Sign (keyless, as this workflow)
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$REF"
+      - name: Provenance (genuine, but names t7-rogue-build.yml as the builder)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.name.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+  gate:
+    name: gate
+    needs: rogue-build
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    uses: ./.github/workflows/gate.yml
+    with:
+      image: ${{ needs.rogue-build.outputs.image }}
+      digest: ${{ needs.rogue-build.outputs.digest }}
