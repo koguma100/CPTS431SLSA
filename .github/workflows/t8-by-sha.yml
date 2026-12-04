@@ -1,0 +1,17 @@
+# T8 control: the same action pinned to the commit SHA that v1 pointed to
+# when it was reviewed. Moving the tag cannot change what runs here.
+name: t8-by-sha
+
+on:
+  push:
+    branches: [test/t8-tag-hijack]
+
+permissions:
+  contents: read
+
+jobs:
+  run-action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: koguma100/slsa-t8-action@a57d00188d5509c9e66ac4d13efb38c1f74a6643 # v1
